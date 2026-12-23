@@ -238,7 +238,7 @@
     width:100%;max-width:860px;background:var(--white);border-radius:20px;overflow:hidden;
     box-shadow:var(--shadow-modal);transform:translateY(14px) scale(.98);transition:transform .28s var(--ease);
   }
-  .overlay.open .modal{transform:none;}
+  .overlay.open .modal{transform:none;max-height:94vh;overflow-y:auto;}
   .modal .player{position:relative;aspect-ratio:16/9;background:#000;}
   .modal .player iframe{position:absolute;inset:0;width:100%;height:100%;border:0;}
   .modal .player .msg{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:8px;color:#c9ced6;padding:24px;}
@@ -371,12 +371,25 @@ const DEMO = [
 ];
 
 /* ── 유틸 ─────────────────────────────────────────────────────── */
+// D열의 Google Drive 동영상 공유 주소도 지원합니다.
+function driveLesson(raw){
+  let url;
+  try { url=new URL(String(raw || "").trim()); } catch { return null; }
+  if(url.origin!=="https://drive.google.com" || url.username || url.password) return null;
+  const hit=url.pathname.match(/^\/file\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{10,})(?:\/|$)/);
+  const id=hit ? hit[1] : url.searchParams.get("id");
+  if(!id || !/^[\w-]{10,}$/.test(id)) return null;
+  const key=url.searchParams.get("resourcekey");
+  const suffix=key ? "?resourcekey="+encodeURIComponent(key) : "";
+  const base="https://drive.google.com/file/d/"+id;
+  return {id, preview:base+"/preview"+suffix, view:base+"/view"+suffix};
+}
 function extractYouTubeId(raw){
   if(!raw) return "";
   const s = String(raw).trim();
   if(/^[\w-]{11}$/.test(s)) return s;            // 이미 순수 ID
   const m = s.match(/(?:youtu\.be\/|v=|\/embed\/|\/shorts\/)([\w-]{11})/);
-  return m ? m[1] : s;
+  return m ? m[1] : "";
 }
 function parseDate(str){
   if(!str) return 0;
@@ -478,9 +491,10 @@ function render(){
   }
 
   grid.innerHTML = list.map((it)=>{
+    const drive=it._drive;
     const id = it._id;
-    const thumb = id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : "";
-    const initial = (it._cat||"·").slice(0,1);
+    const thumb = drive ? "lesson-"+drive.id.slice(0,11)+".jpg" : id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : "";
+    const initial = drive ? it.title.split(" · ")[0] : (it._cat||"·").slice(0,1);
     return `
     <button class="card" data-idx="${it._gi}">
       <div class="thumb${thumb?"":" is-fallback"}">
@@ -518,7 +532,23 @@ function openModal(it){
   const mChip=document.getElementById("mChip");
   if(it._cat){ mChip.textContent=it._cat; mChip.hidden=false; } else { mChip.hidden=true; }
 
-  if(it._id && !it._demo){
+  document.getElementById("openDriveLesson")?.remove();
+  if(it._drive && !it._demo){
+    const frame=document.createElement("iframe");
+    frame.title=it.title;
+    frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";
+    frame.allowFullscreen=true;
+    frame.src=it._drive.preview;
+    player.replaceChildren(frame);
+    const link=document.createElement("a");
+    link.href=it._drive.view;
+    link.target="_blank";
+    link.rel="noopener noreferrer";
+    link.textContent="재생이 안 되면 새 창에서 열기 ↗";
+    link.id="openDriveLesson";
+    link.style.cssText="display:inline-block;margin-top:8px;font-size:14px;font-weight:600;color:#165aa9";
+    document.getElementById("mDate").after(link);
+  }else if(it._id && !it._demo){
     player.innerHTML=`<iframe src="https://www.youtube.com/embed/${it._id}?rel=0&autoplay=1&modestbranding=1" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen title="${esc(it.title)}"></iframe>`;
   }else{
     player.innerHTML=`<div class="msg"><strong>샘플 강의예요</strong><span>구글 시트를 연결하면 실제 강의가 여기서 재생됩니다.</span></div>`;
@@ -529,6 +559,7 @@ function openModal(it){
 }
 function closeModal(){
   overlay.classList.remove("open");
+  document.getElementById("openDriveLesson")?.remove();
   player.innerHTML="";
   document.body.style.overflow="";
   if(lastFocus) lastFocus.focus();
@@ -555,7 +586,7 @@ function showError(){
 /* ── 데이터 적재 ──────────────────────────────────────────────── */
 function prepare(items){
   return items
-    .map(it=>({...it, _cat:(it.category||"").trim(), _id:extractYouTubeId(it.videoId), _demo:isDemo}))
+    .map(it=>({...it, _cat:(it.category||"").trim(), _drive:driveLesson(it.videoId), _id:extractYouTubeId(it.videoId), _demo:isDemo}))
     .sort((a,b)=>parseDate(b.date)-parseDate(a.date))
     .map((it,i)=>({...it, _gi:i}));
 }
