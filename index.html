@@ -141,6 +141,30 @@
   }
   .fchip:hover{background:var(--line);}
   .fchip[aria-pressed="true"]{background:var(--ink-900);color:#fff;}
+  .grades:not([hidden]){
+    display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+    padding-top:14px;margin-top:12px;border-top:1px solid var(--line-soft);
+  }
+  .grades button{
+    display:inline-flex;align-items:center;gap:6px;min-height:38px;
+    padding:8px 13px;border-radius:11px;font-size:14px;font-weight:700;
+    color:var(--ink-700);white-space:nowrap;
+  }
+  .grades button:hover{background:var(--surface-2);}
+  .grades button[aria-pressed="true"]{background:#165ebc;color:white;}
+  .grades b{font-size:12px;font-variant-numeric:tabular-nums;font-weight:600;opacity:.85;}
+  .grades label:not([hidden]){display:flex;align-items:center;gap:7px;margin-left:auto;
+    padding:7px 6px;font-size:14px;font-weight:600;color:var(--ink-700);cursor:pointer;}
+  .grades input{margin:0;accent-color:#165ebc;width:17px;height:17px;}
+  @media(max-width:759px),(max-height:620px){.controls{position:static;}}
+  @media(max-width:520px){
+    .controls .wrap{padding-inline:16px;}
+    .chips{gap:6px;}
+    .fchip{padding:9px 11px;font-size:13px;max-width:100%;white-space:normal;word-break:keep-all;}
+    .grades:not([hidden]){gap:3px;}
+    .grades button{font-size:13px;padding:8px;gap:4px;}
+    .grades label:not([hidden]){margin-left:0;}
+  }
 
   .search{position:relative;display:flex;align-items:center;min-width:0;flex:0 0 auto;}
   .search svg{position:absolute;left:14px;width:18px;height:18px;color:var(--ink-400);pointer-events:none;}
@@ -309,6 +333,14 @@
       <input id="search" type="search" placeholder="지문 제목이나 강의 검색" autocomplete="off" aria-label="강의 검색" />
     </div>
   </div>
+  <div class="wrap" id="gradePanel" hidden>
+    <div class="grades" role="group" aria-label="26년 고등자이 원장강의영상 학년 선택">
+      <button type="button" data-grade="all" aria-pressed="true">전체 <b></b></button>
+      <button type="button" data-grade="고1" aria-pressed="false">고1 <b></b></button>
+      <button type="button" data-grade="고3" aria-pressed="false">고3(수능 포함) <b></b></button>
+      <label id="csatSwitch" hidden><input id="csatOnly" type="checkbox">수능만 보기 <b></b></label>
+    </div>
+  </div>
 </div>
 
 <main class="wrap">
@@ -449,6 +481,55 @@ const grid=document.getElementById("grid");
 const countEl=document.getElementById("count");
 const filterEl=document.getElementById("filter");
 
+const DIRECTOR="26년 고등자이 원장강의영상";
+const gradePanel=document.getElementById("gradePanel");
+const csatSwitch=document.getElementById("csatSwitch");
+const csatOnly=document.getElementById("csatOnly");
+let activeGrade="all";
+// 제목에 학년이 없는 고등기본 K16, L11, L13(보충 포함), L14의 원본 영상.
+const basicVideos=new Set(["QauwILsqsYw","vToToLbPfX4","d4MuShxuDjI","ZuoC8q5Za_E","bLrvcpWXwlk"]);
+function classify(it){
+  const cat=(it.category||"").trim();
+  const title=it.title.replace(/\s/g,"");
+  const category=cat.replace(/\s/g,"");
+  const label=DIRECTOR.replace(/\s/g,"");
+  const director=/^(?:20)?26년?고등자이$/.test(category) ||
+    [label,label+"·고1",label+"·고3(수능포함)",label+"·고3"].includes(category);
+  const exam=cat==="수능" && /수능/.test(title) && !/고[12]/.test(title);
+  if(cat==="수능" && /고2/.test(title)) return {_cat:"모의고사"};
+  if(!director && !exam) return {_cat:cat};
+  const grade=category.includes("·고1") ? "고1" :
+    category.includes("·고3") || exam ? "고3" :
+    title.match(/고[13]/)?.[0] ||
+    (basicVideos.has(it._id) || title.includes("기본") ? "고1" :
+      /실전|수능/.test(title) ? "고3" : "");
+  return {_cat:DIRECTOR,_grade:grade,_csat:grade==="고3" && /수능/.test(title)};
+}
+function lessonLabel(it){
+  return it._grade ? it._cat+" · "+it._grade+(it._csat?" · 수능":"") : it._cat;
+}
+const gradeLinks=new Map([["#jai26","all"],["#jai26-1","고1"],["#jai26-3","고3"],["#jai26-csat","고3"]]);
+function selectGroup(cat,grade="all",exam=false){
+  activeCat=cat;
+  activeGrade=cat===DIRECTOR ? grade : "all";
+  gradePanel.hidden=cat!==DIRECTOR;
+  csatSwitch.hidden=activeGrade!=="고3";
+  csatOnly.checked=exam && !csatSwitch.hidden;
+  filterEl.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.cat===cat)));
+  gradePanel.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.grade===activeGrade)));
+}
+function updateGroup(){
+  const hash=activeCat!==DIRECTOR ? "" : csatOnly.checked ? "#jai26-csat" :
+    activeGrade==="고1" ? "#jai26-1" : activeGrade==="고3" ? "#jai26-3" : "#jai26";
+  if(hash || gradeLinks.has(location.hash)) history.replaceState(null,"",location.pathname+location.search+hash);
+  render();
+  const controls=filterEl.closest(".controls");
+  if(controls.getBoundingClientRect().top<=61) {
+    const home=document.querySelector(".hero").getBoundingClientRect().bottom+window.scrollY-60;
+    window.scrollTo(0,Math.max(0,home));
+  }
+}
+
 /* ── 범주 칩 생성 ─────────────────────────────────────────────── */
 function buildChips(){
   const cats=[];
@@ -456,6 +537,15 @@ function buildChips(){
   const html=['<button class="fchip" data-cat="all" aria-pressed="true">전체</button>']
     .concat(cats.map(c=>`<button class="fchip" data-cat="${esc(c)}" aria-pressed="false">${esc(c)}</button>`));
   filterEl.innerHTML=html.join("");
+  const lessons=ALL.filter(it=>it._cat===DIRECTOR);
+  gradePanel.querySelectorAll("button").forEach(b=>{
+    const grade=b.dataset.grade;
+    b.querySelector("b").textContent=lessons.filter(it=>grade==="all"||it._grade===grade).length;
+  });
+  csatSwitch.querySelector("b").textContent=lessons.filter(it=>it._csat).length;
+  if(lessons.length && gradeLinks.has(location.hash)){
+    selectGroup(DIRECTOR,gradeLinks.get(location.hash),location.hash==="#jai26-csat");
+  }
 }
 
 /* ── 렌더 ─────────────────────────────────────────────────────── */
@@ -474,12 +564,13 @@ function render(){
   const q=query.trim().toLowerCase();
   const list = ALL.filter(it=>{
     const okCat = activeCat==="all" || it._cat===activeCat;
-    const okQ = !q || (it.title+" "+it.desc).toLowerCase().includes(q);
-    return okCat && okQ;
+    const okGrade=activeGrade==="all" || it._grade===activeGrade;
+    const okQ = !q || (it.title+" "+it.desc+" "+lessonLabel(it)).toLowerCase().includes(q);
+    return okCat && okGrade && (!csatOnly.checked || it._csat) && okQ;
   });
 
   countEl.hidden=false;
-  document.getElementById("countNum").textContent=ALL.length;
+  document.getElementById("countNum").textContent=list.length;
 
   if(!list.length){
     grid.innerHTML = `<div class="state" style="grid-column:1/-1">
@@ -503,7 +594,7 @@ function render(){
         <div class="play"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
       </div>
       <div class="card-body">
-        ${it._cat?`<span class="chip">${esc(it._cat)}</span>`:""}
+        ${it._cat?`<span class="chip">${esc(lessonLabel(it))}</span>`:""}
         <h3>${esc(it.title)}</h3>
         ${it.desc?`<p class="desc">${esc(it.desc)}</p>`:""}
         <span class="meta">${esc(fmtDate(it.date))}</span>
@@ -515,8 +606,18 @@ function render(){
 /* ── 필터 · 검색 ──────────────────────────────────────────────── */
 filterEl.addEventListener("click",e=>{
   const btn=e.target.closest("button"); if(!btn) return;
-  filterEl.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", b===btn?"true":"false"));
-  activeCat=btn.dataset.cat;
+  selectGroup(btn.dataset.cat);
+  updateGroup();
+});
+gradePanel.addEventListener("click",e=>{
+  const btn=e.target.closest("button[data-grade]"); if(!btn) return;
+  selectGroup(DIRECTOR,btn.dataset.grade);
+  updateGroup();
+});
+csatOnly.addEventListener("change",updateGroup);
+window.addEventListener("hashchange",()=>{
+  if(gradeLinks.has(location.hash)) selectGroup(DIRECTOR,gradeLinks.get(location.hash),location.hash==="#jai26-csat");
+  else if(activeCat===DIRECTOR) selectGroup("all");
   render();
 });
 document.getElementById("search").addEventListener("input",e=>{query=e.target.value;render();});
@@ -530,7 +631,7 @@ function openModal(it){
   document.getElementById("mTitle").textContent=it.title;
   document.getElementById("mDate").textContent=fmtDate(it.date);
   const mChip=document.getElementById("mChip");
-  if(it._cat){ mChip.textContent=it._cat; mChip.hidden=false; } else { mChip.hidden=true; }
+  if(it._cat){ mChip.textContent=lessonLabel(it); mChip.hidden=false; } else { mChip.hidden=true; }
 
   document.getElementById("openDriveLesson")?.remove();
   if(it._drive && !it._demo){
@@ -585,9 +686,24 @@ function showError(){
 
 /* ── 데이터 적재 ──────────────────────────────────────────────── */
 function prepare(items){
+  const seen=new Set();
   return items
-    .map(it=>({...it, _cat:(it.category||"").trim(), _drive:driveLesson(it.videoId), _id:extractYouTubeId(it.videoId), _demo:isDemo}))
+    .filter(it=>it.videoId || !it.category?.startsWith("↑ 여기에 범주를 추가/수정하면"))
+    .map(it=>{
+      const video={...it,_drive:driveLesson(it.videoId),_id:extractYouTubeId(it.videoId),_demo:isDemo};
+      return {...video,...classify(video)};
+    })
     .sort((a,b)=>parseDate(b.date)-parseDate(a.date))
+    .filter(it=>{
+      if(it._cat!==DIRECTOR || !it._id) return true;
+      // 유튜브 원본이 K74인 예전 K73 오기 행은 올바른 K74가 있을 때만 제외.
+      if(it._id==="XkWfZSRKCpw" && /k73/i.test(it.title) &&
+        items.some(row=>/k74/i.test(row.title) && extractYouTubeId(row.videoId)===it._id)) return false;
+      const key=it._grade+"|"+it._id+"|"+it.title;
+      if(seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
     .map((it,i)=>({...it, _gi:i}));
 }
 async function load(){
